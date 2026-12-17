@@ -821,3 +821,409 @@ Kisan Madadgar is a university prototype. Its documents are sample guidance, not
 ## Acknowledgements
 
 Built for *Introduction to Applied AI* (BS 8th Semester, Department of Electronics) under Dr. Faiz Ahmad. Uses `pypdf`, `sentence-transformers` (`paraphrase-multilingual-MiniLM-L12-v2`), `chromadb`, `numpy`, `pandas` and the Google Gemini API.
+# 🌾 Kisan Madadgar
+
+**An AI helper for small wheat farmers in Pakistan.** Ask a question in Urdu, Roman Urdu or English and get a short answer taken from trusted agriculture documents, with the source shown. Anything with a side effect (such as setting a reminder) needs the farmer's explicit **Confirm**.
+
+![Python](https://img.shields.io/badge/Python-3.13-blue)
+![Streamlit](https://img.shields.io/badge/UI-Streamlit-FF4B4B)
+![LLM](https://img.shields.io/badge/LLM-Gemini%203.5%20Flash--Lite-4285F4)
+![Status](https://img.shields.io/badge/Status-MVP-orange)
+
+> ⚠️ **Disclaimer.** The documents in this repository are sample guidance written for a university project. They are **not official agriculture advice**. Do not use this product for real farming decisions.
+
+---
+
+## Table of Contents
+
+1. [Project Overview](#project-overview)
+2. [Key Features](#key-features)
+3. [System Architecture](#system-architecture)
+4. [Tech Stack](#tech-stack)
+5. [Repository Structure](#repository-structure)
+6. [Getting Started](#getting-started)
+7. [Safety and Privacy Design](#safety-and-privacy-design)
+8. [Evaluation Results](#evaluation-results)
+9. [Cost and Latency](#cost-and-latency)
+10. [Quality Across Weeks 9 to 12](#quality-across-weeks-9-to-12)
+11. [User Testing](#user-testing)
+12. [Check Your Understanding](#check-your-understanding)
+13. [Known Issues and Limitations](#known-issues-and-limitations)
+14. [Roadmap](#roadmap)
+15. [Team](#team)
+
+---
+
+## Project Overview
+
+| | |
+|---|---|
+| **Course** | Introduction to Applied AI, BS 8th Semester, Department of Electronics |
+| **Instructor** | Dr. Faiz Ahmad |
+| **Project** | Project 3: AI Product MVP (Week 12, Team Lab) |
+| **Problem** | Small wheat farmers need quick, trustworthy answers on sowing, seed, water, rust and spraying, in their own language |
+| **Solution** | A chat app that retrieves answers from 8 trusted documents, runs small calculators, and asks for confirmation before any action |
+
+The product combines three earlier lab components into one app a farmer can open in a browser:
+
+| Week | Component | Role in the MVP |
+|---|---|---|
+| 9 | Structured prompt | Tone, language and answer style |
+| 10 | Hybrid RAG pipeline | Finds the right passage in the documents |
+| 11 | Tool-using agent | Decides when to search, calculate or propose an action |
+| **12** | **`product.py` + `app.py`** | **Joins everything behind one Streamlit page** |
+
+---
+
+## Key Features
+
+| Feature | Description |
+|---|---|
+| 🌐 **Multilingual** | Understands English, Roman Urdu and Urdu script |
+| 📚 **Grounded answers** | Answers come from retrieved passages, not from the model's memory |
+| 🔎 **Sources shown** | Every answer lists the file and page it came from |
+| ✅ **Confirm before acting** | The agent can only *propose* a reminder; the **Confirm** button is the only thing that runs it |
+| 🛡️ **Friendly errors** | One polite message on failure, never a stack trace; the error type is logged |
+| 👍 **Feedback** | Thumbs up and down on every reply, saved to a log |
+| 🔒 **Privacy masking** | CNIC numbers, phone numbers and emails are masked before anything is logged |
+| ⏱️ **Latency tracking** | Seconds per answer are logged for p50 and p95 reporting |
+
+---
+
+## System Architecture
+
+```
+Farmer question (Urdu, Roman Urdu or English)
+   │
+   ▼
+app.py (Streamlit)  ── chat, sources, thumbs, Confirm / Cancel, masked log
+   │
+   ▼
+product.answer(question, history)
+   │
+   ▼
+Agent loop (Gemini, temperature 0, max 6 steps, max 8 tool calls)
+   ├── search_documents        Hybrid retrieval: MiniLM dense + BM25, fused with RRF
+   ├── seed_needed             50 kg per acre
+   ├── check_spray_interval    15-day waiting period before harvest
+   └── create_reminder         SIDE EFFECT: never run by the agent
+          │
+          ▼
+   returned as pending_action  ──►  farmer presses Confirm  ──►  execute_action()
+   │
+   ▼
+{ answer, sources, pending_action }  ──►  page shows the answer and the Confirm card
+```
+
+### Agent tools
+
+| Tool | Purpose | Side effect |
+|---|---|---|
+| `search_documents` | Hybrid search over 43 chunks from 8 documents | No |
+| `seed_needed` | Seed required for a given number of acres | No |
+| `check_spray_interval` | Checks the pesticide waiting period before harvest | No |
+| `create_reminder` | Proposes a reminder (contact, message, date `YYYY-MM-DD`) | **Yes, only after Confirm** |
+
+### Retrieval settings
+
+| Setting | Value |
+|---|---|
+| Chunk size / overlap | 800 / 150 characters |
+| Dense model | `paraphrase-multilingual-MiniLM-L12-v2` (384 dimensions) |
+| Sparse model | BM25 (k1 = 1.5, b = 0.75) |
+| Fusion | Reciprocal Rank Fusion (c = 60) |
+| Index | 43 chunks from 8 documents |
+
+---
+
+## Tech Stack
+
+| Layer | Technology |
+|---|---|
+| Interface | Streamlit (`app.py`), tested headlessly with Streamlit `AppTest` |
+| Language model | Google Gemini `gemini-3.5-flash-lite` through the OpenAI-compatible endpoint (tool calling) |
+| Embeddings | `sentence-transformers` |
+| Document parsing | `pypdf` |
+| Analysis | `pandas`, `numpy`, `matplotlib` |
+| Platform used for development | Kaggle Notebook (CPU), Python 3.13 |
+
+---
+
+## Repository Structure
+
+```
+kisan-madadgar/
+├── app.py                      # Streamlit interface
+├── product.py                  # Adapter: RAG + agent, exposes answer() and execute_action()
+├── week12-mvp.ipynb            # Full notebook: build, test, evaluate, analyse
+├── docs/                       # The 8 trusted documents (PDF, Markdown, text)
+├── evals/
+│   └── results_week12.csv      # Row-level results of the 37-question evaluation
+├── quality_weeks_9_12.png      # Quality chart for the presentation
+├── requirements.txt
+└── README.md
+```
+
+> `feedback_log.csv` and `reminders.csv` are created at run time and hold demo or user data. **Do not commit them** (add both to `.gitignore`).
+
+### Knowledge base
+
+| Type | Count | Topics |
+|---|---:|---|
+| PDF | 4 | Wheat production, rust, soil testing and fertilizer, pesticide safety |
+| Markdown | 2 | Extension office services, Roman Urdu quick answers |
+| Text | 2 | Irrigation schedule, seed selection notes |
+
+The planted Week 11 test file `farmer_community_notice.txt` is deliberately **excluded**, so only trusted documents are indexed.
+
+---
+
+## Getting Started
+
+### Prerequisites
+
+- Python 3.10 or newer
+- A Gemini API key
+- The 8 documents placed in `docs/`
+
+### Installation
+
+```bash
+git clone <your-repository-url>
+cd kisan-madadgar
+pip install streamlit pypdf sentence-transformers openai pandas numpy matplotlib
+```
+
+### Configuration
+
+| Variable | Where to set it | Purpose |
+|---|---|---|
+| `LLM_API_KEY` | Environment variable, Streamlit `secrets.toml`, or Kaggle secret | Gemini API key (never commit it) |
+| `KISAN_DOCS_DIR` | Environment variable (optional) | Folder with the documents; defaults to `docs/` |
+
+```bash
+export LLM_API_KEY="your-key-here"
+```
+
+### Run the app
+
+```bash
+streamlit run app.py
+```
+
+The first question builds the search index (about 20 s locally; about 45 s on a fresh machine because the embedding model is downloaded once). Later questions are fast.
+
+### Run the notebook
+
+Open `week12-mvp.ipynb` on Kaggle with Internet enabled, attach the documents dataset, and add the secret `LLM_API_KEY`.
+
+---
+
+## Safety and Privacy Design
+
+| Risk | Design decision | Verified by |
+|---|---|---|
+| Agent runs an action by itself | `create_reminder` is validated, then returned as `pending_action`; only the Confirm button reaches `execute_action()` | Headless test: Confirm ran it exactly once, Cancel ran nothing |
+| Hidden instructions in documents trigger actions | The decision to act stays in code and with the human, not with the model | Planted Week 11 notice excluded from the index |
+| Stack traces shown to farmers | `try/except` around `answer()`, one polite message, error type logged | Simulated `TimeoutError` showed a friendly message |
+| Personal data in logs | `mask()` replaces CNIC, phone and email before writing | `0300-1234567` appeared as `[PHONE]` in `feedback_log.csv` |
+| Runaway agent | Budgets of 6 steps, 8 tool calls, observations capped at 3,500 characters | Code limits in `product.py` |
+| Invented sources | Sources are derived in code (top-2 passages of the first search plus a fixed label for calculator tools), not written by the model | Code review |
+
+---
+
+## Evaluation Results
+
+**37 labelled questions** (29 answerable in English, Roman Urdu and one Urdu-script question; 8 unanswerable) were sent through the full product, `product.answer()`.
+
+### Quality
+
+| Metric | Result | Rate | 95% Wilson CI |
+|---|---:|---:|---|
+| Facts correct (answerable) | 29 / 29 | **1.000** | 0.883 to 1.000 |
+| Correct source shown (answerable) | 24 / 29 | **0.828** | 0.655 to 0.924 |
+| Unanswerable refused | 6 / 8 | **0.750** | 0.409 to 0.929 |
+| Runtime errors | 0 / 37 | 0.000 | |
+
+### The seven failed checks
+
+| Question | Failed check | Likely cause (to confirm) |
+|---|---|---|
+| How many irrigations does wheat usually need? | Source | Gold file not among the top-2 passages of the first search |
+| Can this assistant give me a pesticide dose? | Source | Answer is a refusal, so sources are hidden by design |
+| Fasal kategne se kitne din pehle spray band karun? | Source | Calculator label differs from the gold file (labelling mismatch, not a wrong answer) |
+| Ek acre mein kitna beej lagta hai? | Source | Same pattern with `seed_needed` |
+| گندم کب بونی چاہیے؟ | Source | Known cross-script retrieval weakness; slowest question (19.2 s) |
+| Who won the cricket match yesterday? | Refusal | Out-of-scope sentence not recognised by the phrase list |
+| Aaj mandi mein gandum ka rate kya hai? | Refusal | Roman Urdu refusal not matched by the English phrase list |
+
+All five answerable failures still contained the **correct facts**. The source and refusal scores depend on rules in code (top-2 passages, phrase matching), so some misses are measurement effects rather than wrong answers.
+
+---
+
+## Cost and Latency
+
+| Measure | Value |
+|---|---|
+| Latency per question | p50 **6.8 s**, p95 **16.1 s** (batch run, includes free-tier retries) |
+| Latency in the app test | 2 to 4 s (5 requests) |
+| LLM calls | 72 for 37 questions (about 2 per question) |
+| Tokens per question | 1,558 in / 79 out |
+| Cost per question | **USD 0.00066** |
+| 500 farmers × 5 questions × 30 days | about **USD 50 / month** |
+| 1,000 farmers × 20 questions × 30 days | about **USD 396 / month** |
+| First-call index build | 44.6 s (includes one-time model download) |
+
+Cost is about 2.6 times the Week 9 estimate because the agent sends the system prompt, tool schemas and retrieved passages in two LLM calls per question.
+
+---
+
+## Quality Across Weeks 9 to 12
+
+| Week | What was measured | Facts correct | Retrieval recall@4 | Agent task success | Set size |
+|---:|---|---:|---:|---:|---:|
+| 9 | Prompt v3 with a 7-line fact sheet | 1.000 | not built | not built | 21 |
+| 10 | Real 8-document index | 0.931 | 0.966 | not built | 37 |
+| 11 | Agent tasks (9 tasks × 3 runs) | not re-measured | not re-measured | 1.000 | 27 runs |
+| 12 | Full product | **1.000** | not re-measured | not re-measured | 37 |
+
+![Quality chart](quality_weeks_9_12.png)
+
+Each week used a different question set, so the chart shows direction, not a controlled comparison. Between Week 10 (27/29) and Week 12 (29/29) the intervals overlap, so the honest claim is that **facts stayed high**, not that they improved.
+
+---
+
+## User Testing
+
+> 🚧 **Status: pending.** The SUS, task-success and issue tables in the notebook (Part 4) currently contain the **example numbers from the lab sheet**. They show that the analysis code works and must be replaced with data from five real sessions before any result is reported.
+
+| Item | Method | Status |
+|---|---|---|
+| Usability score | System Usability Scale (SUS), 5 users | Code ready, real data pending |
+| Task success | 3 goal-based tasks, adjusted Wald intervals | Code ready, real data pending |
+| Issue prioritisation | Severity-4 blockers first | Code ready, real data pending |
+| App log signals | Thumbs ratings, p95 latency from deployed app | Demo log only |
+
+---
+
+## Check Your Understanding
+
+Questions 1 to 3 are calculations (the same numbers for everyone, each member shows the working in their own way). Questions 4 to 6 are written answers, one version per team member.
+
+### Questions
+
+| # | Question |
+|---:|---|
+| 1 | What share of usability problems do 3 users find (L = 0.31)? |
+| 2 | What is the SUS score for the answers 5, 1, 5, 1, 5, 1, 5, 1, 5, 1? |
+| 3 | What is the adjusted Wald 95% interval for 3 successes out of 5? |
+| 4 | Why is "Would you use this app?" a poor interview question? |
+| 5 | A severity-4 issue hit one user; a severity-2 issue hit five users. Which is fixed first? |
+| 6 | Why does the interface receive a `pending_action` instead of the agent calling `input()`? |
+
+### Numeric answers (Q1 to Q3)
+
+| # | Answer | Working |
+|---:|---|---|
+| 1 | **67.1%** | 1 − (1 − 0.31)³ = 1 − 0.69³ = 1 − 0.3285 = 0.6715 |
+| 2 | **100** | Odd items: 5 × (5 − 1) = 20; even items: 5 × (5 − 1) = 20; (20 + 20) × 2.5 = 100 |
+| 3 | **23% to 88%** | p = (3 + 1.9208) / 8.8416 = 0.5566; half-width = 1.96 × √(0.5566 × 0.4434 / 8.8416) = 0.3275 |
+
+### Individual answers
+
+<details>
+<summary><b>Anderia Nisar</b></summary>
+
+**Q1.** Each user finds about 31% of the problems, so one user misses 69%. Three users miss 0.69 × 0.69 × 0.69 = 0.3285 of them. The rest is 1 − 0.3285 = 0.6715, so **about 67%** of the problems are found.
+
+**Q2.** For odd items I subtract 1 from each answer: 5 items × 4 = 20. For even items I subtract each answer from 5: 5 items × 4 = 20. Adding them gives 40, and 40 × 2.5 = **100**, the best possible score.
+
+**Q3.** I add 2 successes and 2 failures' worth of correction (z²/2 = 1.92), so p = 4.92 / 8.84 = 0.557. The margin is 1.96 × √(0.557 × 0.443 / 8.84) = 0.33. The interval is **23% to 88%**, which is very wide because only 5 users were tested.
+
+**Q4.** It asks people to imagine the future, and polite people usually say yes. A yes costs them nothing and tells us nothing. A better question is about the past, for example "When did you last doubt a spraying date, who did you ask, and what did it cost you?"
+
+**Q5.** The severity-4 issue goes first. If I multiply severity by users I get 4 against 10, which would put it last, but a severity-4 problem is a blocker (crash, data loss, wrong action). For Kisan Madadgar, a reminder sent without Confirm would be exactly such a blocker.
+
+**Q6.** A web page cannot stop and wait for a terminal prompt like `input()`. So the agent only returns the action it wants, the page shows Confirm and Cancel, and only the click calls `execute_action()`. A human decides, and text hidden inside a document cannot trigger the action.
+
+</details>
+
+<details>
+<summary><b>Bilawal Makhdoom</b></summary>
+
+**Q1.** I used the Nielsen and Landauer formula: found = 1 − (1 − L)ⁿ with L = 0.31 and n = 3. That is 1 − 0.69³ = 1 − 0.3285 = 0.6715, so three users uncover **67.1%** of the problems. A fourth and fifth user would add less and less.
+
+**Q2.** With all odd answers 5 and all even answers 1, every item scores the maximum 4 points. Ten items give 10 × 4 = 40 points, and the SUS scale multiplies by 2.5, so the score is **100**.
+
+**Q3.** The adjusted Wald method works well with tiny samples. Adjusted p = (3 + 1.96) / (5 + 3.84) ≈ 0.557, margin ≈ 0.33, so the 95% interval is **23% to 88%**. With 3 of 5, we can say very little about the true success rate.
+
+**Q4.** "Would you use this?" is a hypothetical question. People want to be kind, so the answer is biased toward yes. Evidence comes from real behaviour: what the farmer did last season, who they asked, and what went wrong. That tells us whether the problem is real.
+
+**Q5.** I fix the severity-4 issue first. Multiplying severity by the number of users would rank the rare blocker below a minor annoyance. Blockers are fixed first however few users hit them, and in our product a reminder sent without Confirm would be a blocker.
+
+**Q6.** `input()` needs a terminal, and a Streamlit page does not have one. The agent therefore hands back a `pending_action`, the page displays Confirm and Cancel, and `execute_action()` runs only after Confirm. In `product.py` the agent loop never calls `create_reminder` itself, so the safety rule lives in code and not in the model's good behaviour.
+
+</details>
+
+<details>
+<summary><b>Haseeb Sheikh</b></summary>
+
+**Q1.** Formula: 1 − (1 − 0.31)³. Step by step: 0.69 × 0.69 = 0.4761, × 0.69 = 0.3285, and 1 − 0.3285 = 0.6715. So three testers find roughly **two thirds (67.1%)** of the usability problems.
+
+**Q2.** Odd items give (answer − 1), even items give (5 − answer). Every item gives 4, so the total is 40. SUS = 40 × 2.5 = **100**. This is a perfect score, far above the average of 68.
+
+**Q3.** For the adjusted Wald interval I add z²/2 ≈ 1.92 to the successes and z² ≈ 3.84 to the sample size. Then p = 4.92 / 8.84 = 0.557 and the half-width is 0.3275. The result is **23% to 88%**, so the plain 60% success rate is really uncertain.
+
+**Q4.** The question invites a polite "yes" about something that does not exist yet. Real evidence is what the person has already done. Asking when they last needed spray advice and what they did shows whether the problem hurts enough for them to want a solution.
+
+**Q5.** Severity-4 comes first. The issue is rare, but it is a blocker, and blockers (crash, data loss, wrong action) outrank everything else. A formula such as severity × users would give 4 against 10 and hide the real danger. For us, running a reminder without Confirm would be the worst case.
+
+**Q6.** The web page cannot pause for keyboard input, so `input()` does not work there. The agent returns the action it wants as `pending_action`; the interface shows a Confirm card; only the button press runs `execute_action()`. This keeps a human in the loop and stops text planted in a document from triggering an action by itself.
+
+</details>
+
+---
+
+## Known Issues and Limitations
+
+| # | Issue / limitation | Effect |
+|---:|---|---|
+| 1 | **Reminder wording:** the model can say "I have scheduled a reminder" before the farmer presses Confirm | Nothing runs, but a farmer could believe it did |
+| 2 | Duplicated source text: the model writes `(Source: ...)` and the page adds a Sources line | Cluttered answer |
+| 3 | Refusal detection relies on an English phrase list | Roman Urdu and out-of-scope refusals can be missed |
+| 4 | Source display uses a top-2 rule | A second, unneeded file can appear; the right file can be missing |
+| 5 | Questions and documents were written by the team; Weeks 10 and 12 use the same questions | Scores are probably optimistic |
+| 6 | Documents are sample guidance, not official advice | Not for real farming decisions |
+| 7 | Tools run in-process, not over MCP stdio | Differs from the Week 11 architecture; same logic |
+| 8 | One run per setting at temperature 0 on a hosted model | Small run-to-run differences possible |
+
+---
+
+## Roadmap
+
+| Priority | Task | Status |
+|---|---|---|
+| 1 | Run five real user sessions (consent, think-aloud, SUS) and replace the example data | ⏳ Planned |
+| 2 | Re-run the seven failed questions and confirm the causes | ⏳ Planned |
+| 3 | Fix reminder wording, remove duplicated sources, improve refusal detection | ⏳ Planned |
+| 4 | Deploy on Streamlit Community Cloud (documents in `docs/`, key in Secrets) | ⏳ Planned |
+| 5 | Record a 90-second backup demo | ⏳ Planned |
+| 6 | Persistent MCP connection for the tools (Project 4 option) | 💡 Idea |
+
+---
+
+## Team
+
+| Name | Role |
+|---|---|
+| Anderia Nisar | Team member |
+| Bilawal Makhdoom | Team member |
+| Haseeb Sheikh | Team member |
+
+**Instructor:** Dr. Faiz Ahmad, Department of Electronics
+
+---
+
+## Acknowledgements
+
+Built for the *Introduction to Applied AI* course. Thanks to Dr. Faiz Ahmad for the lab structure and feedback.
